@@ -45,7 +45,7 @@
 
 ### Installation (isolated build)
 
-This fork (`isolated` branch) ships a Windows-only CLI with no telemetry and no calls to OpenCode servers: no update checks against opencode.ai, no OpenCode Zen/Go provider and no OpenCode Console sign-in.
+This fork (`isolated` branch) ships Windows-only builds with no telemetry and no calls to OpenCode servers: no update checks against opencode.ai, no model catalog download, no OpenCode Zen/Go provider and no OpenCode Console sign-in.
 
 Install it from PowerShell:
 
@@ -58,6 +58,15 @@ The script downloads the latest [release](https://github.com/BrunoMoraes-Z/mycod
 > [!TIP]
 > If another OpenCode is installed (for example with `npm i -g opencode-ai`), uninstall it first so it does not shadow this one in `PATH`. Check with `opencode --version`.
 
+#### Desktop app and native CLI
+
+Each release also carries:
+
+- `opencode-desktop-windows-x64-setup.exe`: the desktop app (OpenCode Rune). It updates itself from this repository's releases. It is unsigned, so SmartScreen warns on install, and it installs under the same identity as the official desktop app, so do not install both.
+- `opencode-native-<version>-x86_64-pc-windows-msvc.tar.gz`: the Rust CLI preview with this fork's `opencode` as its server. Extract it to its own folder (not next to the standalone `opencode.exe`) and update it with `opencode-native upgrade`.
+
+The desktop's embedded browser pane and Office preview stay off: their engines are only published by OpenCode.
+
 #### Updates
 
 Releases are published from `vX.Y.Z` tags on the `isolated` branch. OpenCode checks this repository's GitHub Releases and notifies you when a newer version exists; run `opencode upgrade` to install it, or set `"update": "auto"` in your config to update automatically (`"disable"` turns the check off).
@@ -65,8 +74,8 @@ Releases are published from `vX.Y.Z` tags on the `isolated` branch. OpenCode che
 To publish a new version:
 
 ```bash
-git tag v2.2.7
-git push origin v2.2.7
+git tag v2.6.7
+git push origin v2.6.7
 ```
 
 ### Agents
