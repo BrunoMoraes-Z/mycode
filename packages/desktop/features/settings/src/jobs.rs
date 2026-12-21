@@ -243,6 +243,7 @@ pub enum SettingsReply {
         key: ServerKey,
         generation: u64,
         go: Option<opencode_ui::go_meter::GoUsage>,
+        subscriptions: Vec<opencode_ui::subscription_meter::Subscription>,
     },
     AgentModelsLoaded {
         key: ServerKey,
@@ -468,12 +469,16 @@ pub async fn execute_request(srv: &Server, request: SettingsRequest) -> Settings
         }
         SettingsRequest::LoadGoUsage { key, active_dir, generation } => {
             let path = format!("/api/experimental/usage/limits{}", location_query(active_dir.as_deref()));
-            let go = srv
-                .get_json_with(&path, opencode_ui::go_meter::parse_go_usage_bytes)
+            let (go, subscriptions) = srv
+                .get_json_with(&path, |bytes| {
+                    Ok::<_, String>((
+                        opencode_ui::go_meter::parse_go_usage_bytes(bytes).ok().flatten(),
+                        opencode_ui::subscription_meter::parse_subscriptions_bytes(bytes).unwrap_or_default(),
+                    ))
+                })
                 .await
-                .ok()
-                .flatten();
-            SettingsReply::GoUsageLoaded { key, generation, go }
+                .unwrap_or_default();
+            SettingsReply::GoUsageLoaded { key, generation, go, subscriptions }
         }
         SettingsRequest::LoadAgentModels { key } => {
             let snapshot = srv.get_json_with("/api/config", parse_global_agent_models_bytes).await.ok().flatten();
@@ -687,9 +692,9 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
                 }
             }
         }
-        SettingsReply::GoUsageLoaded { key, generation, go } => {
+        SettingsReply::GoUsageLoaded { key, generation, go, subscriptions } => {
             tx.instant();
-            crate::pages::go_usage::apply_loaded(host, key, generation, go);
+            crate::pages::go_usage::apply_loaded(host, key, generation, go, subscriptions);
         }
         SettingsReply::AgentModelsLoaded { key, snapshot } => {
             if let Some(snapshot) = snapshot {

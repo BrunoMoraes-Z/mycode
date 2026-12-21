@@ -50,28 +50,13 @@ pub const CEF_TRUST: &str = match option_env!("OPENCODE_BROWSER_CEF_TRUST") {
     None => "",
 };
 
+// Isolated build: no default index, so nothing downloads an engine from OpenCode servers
+// (opencode.ai/update/api/<channel>/browser-engine/opencode). A release may still point at its own index with
+// `OPENCODE_BROWSER_ENGINE_SOURCE` + `_TRUST` at build time; without one the pane reports the
+// engine as not published. See .opencode/fork/desktop-build.md.
 const RELEASE_SOURCE: &str = match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
-    Some(ch) if matches!(ch.as_bytes(), b"stable" | b"latest") => {
-        "https://opencode.ai/update/api/latest/browser-engine/opencode"
-    }
-    Some(ch) if matches!(ch.as_bytes(), b"dev") => {
-        "https://opencode.ai/update/api/dev/browser-engine/opencode"
-    }
-    Some(ch) if matches!(ch.as_bytes(), b"beta") => "",
-    None => {
-        if cfg!(debug_assertions) {
-            "https://opencode.ai/update/api/dev/browser-engine/opencode"
-        } else {
-            ""
-        }
-    }
-    Some(ch) if matches!(ch.as_bytes(), b"" | b"local") => {
-        if cfg!(debug_assertions) {
-            "https://opencode.ai/update/api/dev/browser-engine/opencode"
-        } else {
-            ""
-        }
-    }
+    None => "",
+    Some(ch) if matches!(ch.as_bytes(), b"stable" | b"latest" | b"dev" | b"beta" | b"" | b"local") => "",
     Some(_) => panic!(
         "unknown OPENCODE_RUNE_BUILD_CHANNEL; expected 'dev', 'stable', 'latest', 'beta', or 'local'"
     ),

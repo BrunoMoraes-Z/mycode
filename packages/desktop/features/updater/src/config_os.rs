@@ -300,7 +300,7 @@ pub(crate) fn make_platform() -> Option<Arc<dyn Platform>> {
     }
     let mut cfg = build_updater_config();
     cfg.updates_dir = Some(updates);
-    let feed = build_feed(&service, &cfg.feed_channel);
+    let feed = build_feed(&service);
     let transport: Arc<dyn Transport> = Arc::new(NetTrustTransport::new());
     let store: Arc<dyn UpdateStore> = Arc::new(OpenCodeUpdateStore);
     let hooks: Arc<dyn UpdateHooks> = Arc::new(OpenCodeUpdateHooks);

@@ -422,7 +422,13 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!currentVersion || previousVersion === currentVersion) {
         whatsState = { status: "done" };
         startEffects = [];
-    } else if (!previousVersion || !notesEnabled || App.Channel === "dev" || getWhatsNew().isDevVersion(currentVersion)) {
+    } else if (
+        !previousVersion ||
+        !notesEnabled ||
+        App.Channel === "dev" ||
+        getWhatsNew().isDevVersion(currentVersion) ||
+        !getWhatsNew().CHANGELOG_URL
+    ) {
         whatsState = { status: "done" };
         startEffects = [{ type: "mark-seen", version: currentVersion, tag: previousTag }];
     } else {

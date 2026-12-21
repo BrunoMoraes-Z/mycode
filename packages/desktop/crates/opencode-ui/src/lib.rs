@@ -35,6 +35,7 @@ pub mod roll;
 pub mod scroller;
 pub mod sheet;
 pub mod style;
+pub mod subscription_meter;
 pub mod tab;
 pub mod terminal_font;
 pub mod theme_swatch;

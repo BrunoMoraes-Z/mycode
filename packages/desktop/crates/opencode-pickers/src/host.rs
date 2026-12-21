@@ -182,6 +182,9 @@ pub trait PickerHost: Sized + 'static {
     /// OpenCode workspace header data (active sign-in accounts, Go badge, Go usage meter) for the
     /// model picker (`opencode#66848`, `opencode#66849`).
     fn picker_workspace_header(&self) -> Option<super::WorkspaceHeaderInfo> { None }
+    /// The provider's subscription usage (GitHub Copilot, ChatGPT) for its group header in the
+    /// model picker (isolated fork, `.opencode/fork/usage.md`).
+    fn picker_subscription(&self, _provider: &str) -> Option<opencode_ui::subscription_meter::Subscription> { None }
     /// Switches the active OpenCode account from the model picker's account menu (`opencode#66848`).
     fn picker_activate_account(&mut self, _account_id: &str, _label: &str, _tx: &mut Tx) {}
     /// Opens Connect for OpenCode from the model picker (`accounts == false`: Add account;

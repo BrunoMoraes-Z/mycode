@@ -1,5 +1,5 @@
-//! OpenCode-specific `rune_update` configuration: dual-protocol `AnomalyFeed`
-//! (`anoma.ly/release` and `opencode.ai/update`), trust policies, and host hooks.
+//! OpenCode-specific `rune_update` configuration: the fork's GitHub Releases feed
+//! (`latest.json` on the release marked Latest), trust policies, and host hooks.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,8 +8,9 @@ use rune_update::config::{
     DEFAULT_CHECK_INTERVAL, DEFAULT_INITIAL_DELAY, DEFAULT_MANIFEST_TIMEOUT,
     UpdaterConfig as RuneUpdaterConfig,
 };
-const DEFAULT_SERVICE_URL: &str = "https://opencode.ai/update";
-use rune_update::feed::{AnomalyFeed, AnomalyProtocol, Feed, allowed_update_url, is_loopback_http};
+use rune_update::feed::{
+    Feed, GitHubReleasesFeed, StaticJsonFeed, allowed_update_url, is_loopback_http,
+};
 use rune_update::hooks::{ExternalOpen, ProfileLease, UpdateHooks};
 use rune_update::model::BuildChannel;
 use rune_update::trust::{MacTeamPolicy, SignatureMode, TrustPolicy, WindowsPublisherPolicy};
@@ -25,6 +26,14 @@ pub const TEAM_BUNDLE_ID: &str = match option_env!("OPENCODE_RUNE_BUILD_CHANNEL"
 };
 
 const MAC_SIGNING_TEAM: &str = "5NZ4Q7NXJ4";
+
+// Isolated build: updates come from this fork's GitHub Releases (tags `vX.Y.Z`, each carrying a
+// `latest.json` manifest), never from `opencode.ai/update` or `anoma.ly/release`. See
+// `.opencode/fork/desktop-build.md` for the manifest the release workflow publishes.
+const RELEASE_OWNER: &str = "BrunoMoraes-Z";
+const RELEASE_REPO: &str = "mycode";
+const RELEASE_MANIFEST_URL: &str =
+    "https://github.com/BrunoMoraes-Z/mycode/releases/latest/download/latest.json";
 pub(crate) const LEGACY_ENV_PREFIX: &str = "OPENCODE_UPDATE";
 const HELPER_PREFIX: &str = "opencode-update-helper-";
 
@@ -164,28 +173,12 @@ pub(crate) fn is_nix_install() -> bool {
 }
 
 pub(crate) fn active_service_url() -> String {
-    debug_feed().unwrap_or_else(|| DEFAULT_SERVICE_URL.to_owned())
+    debug_feed().unwrap_or_else(|| RELEASE_MANIFEST_URL.to_owned())
 }
 
-fn is_unified_service(service_base: &str) -> bool {
-    let Some((_, rest)) = service_base.split_once("://") else {
-        return false;
-    };
-    let without_qf = rest.split(['?', '#']).next().unwrap_or_default();
-    let (authority, path) = match without_qf.find('/') {
-        Some(idx) => (&without_qf[..idx], &without_qf[idx..]),
-        None => (without_qf, ""),
-    };
-    let host = authority
-        .strip_prefix('[')
-        .and_then(|s| s.split_once(']').map(|(h, _)| h))
-        .unwrap_or_else(|| authority.split(':').next().unwrap_or_default());
-    let is_opencode_host = host.eq_ignore_ascii_case("opencode.ai")
-        || (host.len() > ".opencode.ai".len()
-            && host.as_bytes()[host.len() - ".opencode.ai".len()..]
-                .eq_ignore_ascii_case(b".opencode.ai"));
-    let trimmed_path = path.trim_end_matches('/');
-    is_opencode_host || trimmed_path.ends_with("/update") || trimmed_path.ends_with("/api")
+/// The fork's own releases, which are not Authenticode-signed.
+fn is_fork_feed(service: &str) -> bool {
+    service == RELEASE_MANIFEST_URL
 }
 
 fn effective_build_channel() -> &'static str {
@@ -199,19 +192,11 @@ fn effective_build_channel() -> &'static str {
     }
 }
 
-pub(crate) fn feed_channel_for(service_base: &str, build_channel: &str) -> String {
-    match (is_unified_service(service_base), build_channel) {
-        (_, "stable") => "stable".to_owned(),
-        (true, "beta") => "beta".to_owned(),
+/// The fork publishes one channel: every `vX.Y.Z` release is `stable`.
+pub(crate) fn feed_channel_for(build_channel: &str) -> String {
+    match build_channel {
+        "stable" => "stable".to_owned(),
         _ => "dev".to_owned(),
-    }
-}
-
-fn wire_channel_for<'a>(service_base: &str, feed_channel: &'a str) -> &'a str {
-    if is_unified_service(service_base) && feed_channel == "stable" {
-        "latest"
-    } else {
-        feed_channel
     }
 }
 
@@ -257,12 +242,9 @@ fn bundle_id_for_os() -> String {
 pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
     let service = active_service_url();
     let build_ch = BuildChannel::parse(crate::build_channel());
-    let feed_ch = feed_channel_for(&service, effective_build_channel());
+    let feed_ch = feed_channel_for(effective_build_channel());
     let version = crate::build_version();
-    let user_agent = format!(
-        "opencode/{}/{version}/desktop",
-        wire_channel_for(&service, &feed_ch)
-    );
+    let user_agent = format!("opencode/{feed_ch}/{version}/desktop");
     let loopback_debug = cfg!(debug_assertions) && is_loopback_http(&service);
 
     let mut cfg = RuneUpdaterConfig::new(crate::build_info().product_name, version)
@@ -318,7 +300,9 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
     let windows_publisher = {
         #[cfg(windows)]
         {
-            if loopback_debug {
+            // Isolated build: the fork's releases are unsigned, so its own feed relies on HTTPS
+            // from GitHub plus each target's SHA-256 in `latest.json` instead of Authenticode.
+            if loopback_debug || is_fork_feed(&service) {
                 WindowsPublisherPolicy::Disabled
             } else {
                 WindowsPublisherPolicy::AnyOf(
@@ -347,15 +331,12 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
     cfg
 }
 
-pub(crate) fn build_feed(service: &str, feed_channel: &str) -> Arc<dyn Feed> {
-    let unified = is_unified_service(service);
-    let artifact = if unified { "desktop" } else { "desktop-rune" };
-    let protocol = if unified {
-        AnomalyProtocol::UnifiedApi
-    } else {
-        AnomalyProtocol::Auto
-    };
-    Arc::new(AnomalyFeed::new(service, "opencode", artifact, feed_channel).with_protocol(protocol))
+pub(crate) fn build_feed(service: &str) -> Arc<dyn Feed> {
+    if is_fork_feed(service) {
+        return Arc::new(GitHubReleasesFeed::latest_download(RELEASE_OWNER, RELEASE_REPO));
+    }
+    // Debug override (`OPENCODE_RUNE_UPDATE_FEED`): a `latest.json` in the same format.
+    Arc::new(StaticJsonFeed::new(service))
 }
 
 /// Parses a raw `rune-update` apply-failure string (`"Could not install <ver>: <why>"` on

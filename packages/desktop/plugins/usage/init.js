@@ -511,7 +511,9 @@ module.exports = plugin.defineWindow((ctx) => {
             description: I18n.T("command.usage.view.description"),
             order: PALETTE_ORDER,
             slash: { name: "usage" },
-            enabled: () => Composer.Active() || Server.IsLive(),
+            // Isolated build: View usage shows only OpenCode Console limits, which this build does
+            // not offer (provider subscriptions show in the model picker and Settings > Providers).
+            enabled: false,
             run: () => {
                 openDialog();
             },

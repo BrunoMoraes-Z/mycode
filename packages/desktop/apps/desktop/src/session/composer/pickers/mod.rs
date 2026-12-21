@@ -146,6 +146,7 @@ impl PickerHost for App {
             return;
         }
         crate::plugin_host::notify_picker_opening(self, Kind::Model, tx);
+        subscriptions::refresh(self, dir.as_deref());
         // A valid list can still be incomplete while a provider starts or after upstream catalog
         // additions in a long-running desktop session. Route all picker-open refreshes (including
         // missing Integrations) through `picker_reads` so in-flight and failure cooldowns apply
@@ -194,6 +195,9 @@ impl PickerHost for App {
     }
     fn model_budget_left(&self, key: &str) -> Option<f64> {
         rune::Tracked::untracked(&self.plugins).model_budget_left(key)
+    }
+    fn picker_subscription(&self, provider: &str) -> Option<opencode_ui::subscription_meter::Subscription> {
+        subscriptions::get(self, provider)
     }
     fn picker_workspace_header(&self) -> Option<WorkspaceHeaderInfo> {
         let group = opencode_pickers::workspace::console_provider_group(&self.composer_ext.pickers)?;
@@ -655,5 +659,6 @@ impl App {
 }
 
 pub(crate) mod saved;
+mod subscriptions;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod stories;

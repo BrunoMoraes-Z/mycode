@@ -283,6 +283,8 @@ fn list<S: PickerHost>(s: &S, p: &Pal) -> El {
                 let first_row_key = Some(format!("option-{}", item.key));
                 let h = workspace::lead_header_height(item);
                 list.custom_header(p, key, workspace::lead_header(s, p, info, item, first_row_key), h);
+            } else if let Some(sub) = s.picker_subscription(&item.group) {
+                list.custom_header(p, key, subscription_header(p, heading, &sub), pop::HEADER_H);
             } else {
                 list.header(p, key, heading);
             }
@@ -303,6 +305,15 @@ fn list<S: PickerHost>(s: &S, p: &Pal) -> El {
     list.slide(s.knobs(), p, &pk.search.text);
     list.on_scroll_offset(hover::watch_scroll(s));
     hover::scroll::<S>(list.build("picker-scroll", f32::MAX).shrink().min_h(0.0))
+}
+
+/// A provider group's title with its subscription meter at the end (isolated fork).
+#[inline(never)]
+fn subscription_header(p: &Pal, heading: &str, sub: &opencode_ui::subscription_meter::Subscription) -> El {
+    row().key("subscription-header").w_full().h(pop::HEADER_H).gap(8.0).center_y()
+        .child(text(heading.to_owned()).font(pop::HEADER).color(p.faint).shrink().truncate())
+        .child(el().key("spacer").grow(1.0))
+        .child(opencode_ui::subscription_meter::badge(p, sub))
 }
 
 struct ModelRowInputs {

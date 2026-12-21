@@ -297,7 +297,7 @@ trait ProvidersOps {
     fn wire_console_item(&self, el: El, pid: String) -> El;
     fn wire_disconnect(&self, btn: Button, id: String, name: String) -> Button;
     fn wire_connect(&self, btn: Button, id: String) -> Button;
-    fn go_usage(&self, p: &Pal) -> Option<El>;
+    fn usage(&self, p: &Pal, provider: &str) -> Option<El>;
     fn wire_rename(&self, input: rune_kit::TextInput) -> rune_kit::TextInput;
     fn menu_open(&self, anchor: &str) -> bool;
     fn wire_accounts_menu(&self, trigger: El, args: AccountsMenuArgs) -> El;
@@ -325,8 +325,8 @@ impl<H: SettingsHost + PopupHost + 'static> ProvidersOps for H {
     fn wire_connect(&self, btn: Button, id: String) -> Button {
         btn.on_press(move |s: &mut H, tx: &mut Tx| open_connect_from_settings(s, Some(&id), tx))
     }
-    fn go_usage(&self, p: &Pal) -> Option<El> {
-        super::go_usage::trigger(self, p)
+    fn usage(&self, p: &Pal, provider: &str) -> Option<El> {
+        super::go_usage::trigger(self, p, provider)
     }
     fn wire_rename(&self, input: rune_kit::TextInput) -> rune_kit::TextInput {
         input
@@ -522,7 +522,7 @@ fn connected_row(s: &dyn SettingsHost, ops: &dyn ProvidersOps, p: &Pal, pi: &Pro
     } else {
         None
     };
-    let go_usage = (pi.id == "opencode-go").then(|| ops.go_usage(p)).flatten();
+    let go_usage = ops.usage(p, &pi.id);
     connected_row_frame(p, pi, integration, go_usage, trailing, env_connected)
 }
 
