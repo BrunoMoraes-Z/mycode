@@ -1079,7 +1079,8 @@ export const layer = (options?: Options) =>
       )
 
       const source = options?.url || defaultSource
-      const fetch = options?.fetch ?? true
+      // Isolated build: the catalog is never downloaded unless a config asks for it with `fetch: true`.
+      const fetch = options?.fetch ?? false
       const background = fetch && !process.argv.includes("--get-yargs-completions")
       const scope = yield* Effect.scope
       const useKV = !options?.file

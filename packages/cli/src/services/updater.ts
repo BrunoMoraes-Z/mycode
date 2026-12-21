@@ -323,7 +323,15 @@ const make = Effect.gen(function* () {
     if (installedFormula) return "brew"
     if (installedWinget) return "winget"
     // Release binaries from GitHub are standalone executables named opencode; source checkouts run inside bun or node.
-    if (!installedPackage && !OPENCODE_LOCAL && path.basename(executable).toLowerCase().startsWith("opencode"))
+    // The desktop app's opencode-cli and the opencode inside an opencode-native bundle update with their own owners.
+    if (
+      !installedPackage &&
+      !OPENCODE_LOCAL &&
+      ["opencode", "opencode.exe"].includes(path.basename(executable).toLowerCase()) &&
+      !(yield* fs
+        .exists(path.join(path.dirname(executable), "opencode.version"))
+        .pipe(Effect.orElseSucceed(() => false)))
+    )
       return "github"
     if (!installedPackage || installedOwner) return
 
