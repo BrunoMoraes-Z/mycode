@@ -1,12 +1,14 @@
 import { expect } from "bun:test"
 import { Credential } from "@opencode/core/credential"
 import { Integration } from "@opencode/core/integration"
+import { ProviderRefresh } from "@opencode/core/plugin/provider/refresh"
 import { UsageLimits } from "@opencode/core/usage-limits"
 import { Model } from "@opencode/schema/model"
 import { Money } from "@opencode/schema/money"
 import { Provider } from "@opencode/schema/provider"
 import { Effect, Exit, Layer } from "effect"
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http"
+import { TestClock } from "effect/testing"
 import { testEffect } from "./lib/effect"
 
 const it = testEffect(Layer.empty)
@@ -49,23 +51,35 @@ const budget = {
 
 const meter = (status: string, percent: number) => ({ status, percent, resetsAt: "2026-10-24T17:00:00.000Z" })
 
+const goUsage = {
+  usage: { rolling: meter("ok", 42), weekly: meter("ok", 18), monthly: meter("rate-limited", 100) },
+}
+
 /**
- * Reads usage limits for a location whose active OpenCode Console connection resolves to `credential`, whose
- * GitHub Copilot connection resolves to `copilot`, and whose OpenAI connection resolves to `chatgpt`.
+ * Usage limits for a location whose active OpenCode Console connection resolves to `credential`, whose
+ * GitHub Copilot connection resolves to `input.copilot`, and whose OpenAI connection resolves to `input.chatgpt`.
  */
-const read = (
+const withLimits = <A, E>(
   credential: Credential.Value | undefined,
   respond: (url: string) => Response,
-  requests: HttpClientRequest.HttpClientRequest[] = [],
-  copilot?: Credential.Value,
-  chatgpt?: Credential.Value,
+  input: {
+    /** Every Console and inference request the limits made. */
+    readonly requests?: HttpClientRequest.HttpClientRequest[]
+    /** Every provider config reload the limits asked for. */
+    readonly refreshes?: string[]
+    readonly copilot?: Credential.Value
+    readonly chatgpt?: Credential.Value
+  },
+  body: (limits: UsageLimits.Interface) => Effect.Effect<A, E>,
 ) => {
+  const requests = input.requests ?? []
+  const refreshes = input.refreshes ?? []
   const credentials: Record<string, Credential.Value | undefined> = {
     opencode: credential,
-    "github-copilot": copilot,
-    openai: chatgpt,
+    "github-copilot": input.copilot,
+    openai: input.chatgpt,
   }
-  return Effect.flatMap(UsageLimits.Service, (limits) => limits.get()).pipe(
+  return Effect.flatMap(UsageLimits.Service, body).pipe(
     Effect.provide(
       UsageLimits.layer.pipe(
         Layer.provide(
@@ -88,21 +102,29 @@ const read = (
                 key: unused,
                 external: unused,
                 activate: unused,
-                update: unused,
                 remove: unused,
                 status: unused,
               },
               oauth: { connect: unused, status: unused, complete: unused, cancel: unused },
               command: { connect: unused, status: unused, cancel: unused },
             }),
-            Layer.succeed(
-              HttpClient.HttpClient,
-              HttpClient.make((request: HttpClientRequest.HttpClientRequest) =>
-                Effect.sync(() => {
-                  requests.push(request)
-                  return HttpClientResponse.fromWeb(request, respond(request.url))
-                }),
+            Layer.merge(
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((request: HttpClientRequest.HttpClientRequest) =>
+                  Effect.sync(() => {
+                    requests.push(request)
+                    return HttpClientResponse.fromWeb(request, respond(request.url))
+                  }),
+                ),
               ),
+              Layer.mock(ProviderRefresh.Service, {
+                register: () => Effect.void,
+                request: (integrationID) =>
+                  Effect.sync(() => {
+                    refreshes.push(integrationID)
+                  }),
+              }),
             ),
           ),
         ),
@@ -111,18 +133,25 @@ const read = (
   )
 }
 
+/** Reads usage limits once. */
+const read = (
+  credential: Credential.Value | undefined,
+  respond: (url: string) => Response,
+  requests: HttpClientRequest.HttpClientRequest[] = [],
+  refreshes: string[] = [],
+  copilot?: Credential.Value,
+  chatgpt?: Credential.Value,
+) => withLimits(credential, respond, { requests, refreshes, copilot, chatgpt }, (limits) => limits.get())
+
 it.effect("reads the member's Go allowance and budgets from the Console they signed in to", () =>
   Effect.gen(function* () {
     const requests: HttpClientRequest.HttpClientRequest[] = []
+    const refreshes: string[] = []
     const limits = yield* read(
       signedIn,
-      (url) =>
-        url.endsWith("/zen/go/v1/usage")
-          ? Response.json({
-              usage: { rolling: meter("ok", 42), weekly: meter("ok", 18), monthly: meter("rate-limited", 100) },
-            })
-          : Response.json([budget]),
+      (url) => (url.endsWith("/zen/go/v1/usage") ? Response.json(goUsage) : Response.json([budget])),
       requests,
+      refreshes,
     )
 
     expect(limits).toEqual({
@@ -161,6 +190,8 @@ it.effect("reads the member's Go allowance and budgets from the Console they sig
       ],
       subscriptions: [],
     })
+    // A Go allowance is what the provider config may still lack, so the read asks for a reload.
+    expect(refreshes).toEqual(["opencode"])
     // Console reads the workspace from x-org-id; inference, which serves Go, from x-opencode-org-id.
     expect(
       requests
@@ -185,10 +216,39 @@ it.effect("reads the member's Go allowance and budgets from the Console they sig
   }),
 )
 
+it.effect("asks for a config reload once a minute while Console reports Go", () =>
+  Effect.gen(function* () {
+    const refreshes: string[] = []
+    yield* withLimits(
+      signedIn,
+      (url) => (url.endsWith("/current-budgets") ? Response.json([]) : Response.json(goUsage)),
+      { refreshes },
+      (limits) =>
+        Effect.gen(function* () {
+          yield* limits.get()
+          yield* TestClock.adjust("30 seconds")
+          yield* limits.get()
+          expect(refreshes).toEqual(["opencode"])
+          yield* TestClock.adjust("31 seconds")
+          yield* limits.get()
+        }),
+    )
+
+    expect(refreshes).toEqual(["opencode", "opencode"])
+  }),
+)
+
 it.effect("has no Go allowance or budgets to show where Console refuses them", () =>
   Effect.gen(function* () {
     // Go refuses a workspace without the member's subscription; Console refuses budgets to a service account's key.
-    const limits = yield* read(signedIn, () => Response.json({ type: "error" }, { status: 403 }))
+    const requests: HttpClientRequest.HttpClientRequest[] = []
+    const refreshes: string[] = []
+    const limits = yield* read(
+      signedIn,
+      () => Response.json({ type: "error" }, { status: 403 }),
+      requests,
+      refreshes,
+    )
 
     expect(limits).toEqual({
       workspace: {
@@ -199,6 +259,8 @@ it.effect("has no Go allowance or budgets to show where Console refuses them", (
       budgets: [],
       subscriptions: [],
     })
+    // Without Go there is no subscription for the cached config to have missed.
+    expect(refreshes).toEqual([])
   }),
 )
 
@@ -259,6 +321,7 @@ it.effect("reads the GitHub Copilot plan's AI credits with the stored GitHub tok
           },
         }),
       requests,
+      [],
       copilot,
     )
 
@@ -295,7 +358,7 @@ it.effect("reads the GitHub Copilot plan's AI credits with the stored GitHub tok
 it.effect("asks a GitHub Enterprise Copilot sign-in's own API host", () =>
   Effect.gen(function* () {
     const requests: HttpClientRequest.HttpClientRequest[] = []
-    yield* read(undefined, () => Response.json({ quota_snapshots: {} }), requests, {
+    yield* read(undefined, () => Response.json({ quota_snapshots: {} }), requests, [], {
       ...copilot,
       metadata: { enterpriseUrl: "ghe.example.com" },
     })
@@ -305,7 +368,7 @@ it.effect("asks a GitHub Enterprise Copilot sign-in's own API host", () =>
 
 it.effect("reports a GitHub Copilot quota lookup that fails as unavailable", () =>
   Effect.gen(function* () {
-    const exit = yield* read(undefined, () => new Response("bad credentials", { status: 401 }), [], copilot).pipe(
+    const exit = yield* read(undefined, () => new Response("bad credentials", { status: 401 }), [], [], copilot).pipe(
       Effect.exit,
     )
     expect(Exit.isFailure(exit) && Exit.findErrorOption(exit)).toMatchObject({
@@ -346,6 +409,7 @@ it.effect("reads the ChatGPT subscription's 5-hour and weekly Codex windows", ()
           },
         }),
       requests,
+      [],
       undefined,
       chatgpt,
     )
@@ -374,7 +438,7 @@ it.effect("has no ChatGPT subscription usage for an OpenAI API key", () =>
   Effect.gen(function* () {
     const requests: HttpClientRequest.HttpClientRequest[] = []
     const key = Credential.Key.make({ type: "key", key: "sk-test" })
-    expect(yield* read(undefined, () => Response.json({}), requests, undefined, key)).toBeUndefined()
+    expect(yield* read(undefined, () => Response.json({}), requests, [], undefined, key)).toBeUndefined()
     expect(requests).toEqual([])
   }),
 )
@@ -387,6 +451,7 @@ it.effect("keeps the subscriptions that answer when another one fails", () =>
         url.includes("chatgpt.com")
           ? new Response("unauthorized", { status: 401 })
           : Response.json({ copilot_plan: "individual", quota_snapshots: {} }),
+      [],
       [],
       copilot,
       chatgpt,
