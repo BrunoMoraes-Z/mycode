@@ -105,6 +105,7 @@ jobs:
     runs-on: windows-2025
     defaults:
       run:
+        shell: bash
         working-directory: packages/cli-rs
     env:
       CARGO_PROFILE_DIST_STRIP: symbols
@@ -160,6 +161,7 @@ jobs:
     runs-on: windows-2025
     defaults:
       run:
+        shell: bash
         working-directory: packages/desktop
     steps:
       - uses: actions/checkout@v4
