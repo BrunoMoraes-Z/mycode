@@ -611,15 +611,25 @@ fn leader_a_switches_the_agent() {
 }
 
 #[test]
-fn usage_opens_from_its_command_and_a_row_opens_its_limits() {
+fn usage_opens_from_its_dialog_and_a_row_opens_its_limits() {
     let h = mount();
-    h.tui.keymap.dispatch("usage.show", None);
+    usage::show(&h.tui.local);
     h.wait_for("$0.50 left");
     h.app.press("return");
     let screen = h.wait_for("Usage › Claude Sonnet");
     assert!(screen.contains("$9.50 used of $10"), "{screen}");
     assert!(screen.contains("Only you"), "{screen}");
     assert_no_writes(&h.fixture);
+}
+
+#[test]
+fn the_console_only_usage_command_is_disabled() {
+    let h = mount();
+    let commands = h.tui.keymap.commands();
+    assert!(!commands.iter().any(|command| command.id == "usage.show" && command.enabled));
+    h.tui.keymap.dispatch("usage.show", None);
+    h.app.render();
+    assert!(!h.tui.dialogs.is_open());
 }
 
 #[test]

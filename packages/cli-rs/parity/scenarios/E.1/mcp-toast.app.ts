@@ -5,6 +5,8 @@ import { defineApp, HOME_PLACEHOLDER, location } from "../../lib/app"
 const prompt = [HOME_PLACEHOLDER]
 
 export default defineApp({
+  // The isolated build shows failure toasts only with this setting on.
+  config: { mcp_failure_toast: true },
   routes: [
     {
       path: "/api/mcp",

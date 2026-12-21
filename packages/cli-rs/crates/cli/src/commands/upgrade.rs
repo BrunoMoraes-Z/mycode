@@ -1,4 +1,5 @@
-//! `upgrade` replaces this opencode-native's folder with a `cli-rs-v` release from GitHub (deviation D01-upgrade).
+//! `upgrade` replaces this opencode-native's folder with a `vX.Y.Z` release of the isolated fork from GitHub (deviation
+//! D01-upgrade).
 
 mod install;
 mod version;
@@ -35,8 +36,9 @@ const TARGETS: [&str; 5] = [
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
 ];
-const RELEASES: &str = "https://github.com/anomalyco/opencode/releases/download";
-const TAGS: &str = "https://api.github.com/repos/anomalyco/opencode/git/matching-refs/tags/cli-rs-v";
+// Isolated build: releases come from the fork's GitHub Releases, one per semver tag (vX.Y.Z), never from OpenCode's.
+const RELEASES: &str = "https://github.com/BrunoMoraes-Z/mycode/releases/download";
+const TAGS: &str = "https://api.github.com/repos/BrunoMoraes-Z/mycode/git/matching-refs/tags/v";
 /// How long GitHub may leave a request, or a download, without a byte.
 const STALL: Duration = Duration::from_secs(30);
 const INTERRUPTED: &str = "Interrupted; nothing was changed";
@@ -115,7 +117,7 @@ async fn release(
     eprintln!("Downloading opencode-native {version} for {TARGET}...");
     let staging = install.staging.path();
     let archive = staging.join(format!("{name}.tar.gz"));
-    let digest = download(&format!("{RELEASES}/cli-rs-v{version}/{name}.tar.gz"), &archive).await?;
+    let digest = download(&release_url(&version, &format!("{name}.tar.gz")), &archive).await?;
     let unpacked = install::unpack(&archive, &digest, &expected, staging, &name, &stop)?;
     if stop() {
         bail!(INTERRUPTED);
@@ -183,8 +185,9 @@ async fn latest(paths: &Paths) -> error::Result<(Version, String)> {
     let cached = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Cached>(&bytes).ok());
     let mut request = get(TAGS).header(reqwest::header::ACCEPT, "application/vnd.github+json");
     // Only to the API: release downloads need none, and `fetch` drops it on a redirect to another origin anyway.
-    if let Some(token) =
-        ["GITHUB_TOKEN", "GH_TOKEN"].iter().find_map(|name| std::env::var(name).ok().filter(|token| !token.is_empty()))
+    if let Some(token) = ["OPENCODE_UPDATE_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|token| !token.is_empty()))
     {
         request = request.bearer_auth(token);
     }
@@ -238,13 +241,18 @@ struct Ref {
 
 /// The release's SHA256SUMS; `None` when it is not published.
 async fn release_sums(version: &Version) -> error::Result<Option<String>> {
-    let url = format!("{RELEASES}/cli-rs-v{version}/SHA256SUMS");
+    let url = release_url(version, "SHA256SUMS");
     let response = send(get(&url)).await?;
     match response.status().as_u16() {
         404 => Ok(None),
         200 => Ok(Some(text(response).await?)),
         status => bail!("GitHub answered {status} for {url}"),
     }
+}
+
+/// The download URL of the file `name` of the release `version`.
+fn release_url(version: &Version, name: &str) -> String {
+    format!("{RELEASES}/v{version}/{name}")
 }
 
 /// The SHA-256 SHA256SUMS lists for the file `name`, as `sha256sum` writes it.
@@ -325,5 +333,15 @@ mod tests {
         let sums = "aaaa  x.tar.gz.sig\nbbbb  x.tar.gz\n";
         assert_eq!(checksum(sums, "x.tar.gz").as_deref(), Some("bbbb"));
         assert_eq!(checksum(sums, "x.tar"), None);
+    }
+
+    #[test]
+    fn releases_come_from_the_fork() {
+        let version = Version::parse("2.6.7").unwrap();
+        assert_eq!(
+            release_url(&version, "opencode-native-2.6.7-x86_64-pc-windows-msvc.tar.gz"),
+            "https://github.com/BrunoMoraes-Z/mycode/releases/download/v2.6.7/opencode-native-2.6.7-x86_64-pc-windows-msvc.tar.gz"
+        );
+        assert!(TAGS.starts_with("https://api.github.com/repos/BrunoMoraes-Z/mycode/"));
     }
 }

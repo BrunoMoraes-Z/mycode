@@ -32152,9 +32152,15 @@
             "items": {
               "$ref": "#/components/schemas/UsageLimits.Budget"
             }
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageLimits.Subscription"
+            }
           }
         },
-        "required": ["workspace", "budgets"],
+        "required": ["budgets", "subscriptions"],
         "additionalProperties": false
       },
       "UsageLimits.Meter": {
@@ -32174,6 +32180,65 @@
           }
         },
         "required": ["percent", "limited", "resetsAt"],
+        "additionalProperties": false
+      },
+      "UsageLimits.Subscription": {
+        "type": "object",
+        "properties": {
+          "providerID": {
+            "$ref": "#/components/schemas/Provider.ID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "meters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageLimits.SubscriptionMeter"
+            }
+          }
+        },
+        "required": ["providerID", "name", "plan", "meters"],
+        "additionalProperties": false
+      },
+      "UsageLimits.SubscriptionMeter": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "percent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "limited": {
+            "type": "boolean"
+          },
+          "resetsAt": {
+            "type": "number",
+            "description": "Milliseconds since the Unix epoch"
+          },
+          "used": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "overage": {
+            "type": "boolean"
+          }
+        },
+        "required": ["id", "label", "percent", "limited", "overage"],
         "additionalProperties": false
       },
       "V2Event": {

@@ -278,12 +278,17 @@ fn mcp_toasts(tui: &Tui) {
             })
             .unwrap_or_default()
     });
+    let failures = tui.settings.config().info.mcp_failure_toast == Some(true);
     for (name, status) in servers {
         let Some(status) = status else {
             tui.events.alerted.borrow_mut().remove(&name);
             continue;
         };
         if tui.events.alerted.borrow_mut().insert(name.clone(), status) == Some(status) {
+            continue;
+        }
+        // Isolated build: failure toasts are opt-in through /settings, since a broken MCP server repeats them on every start.
+        if status == "failed" && !failures {
             continue;
         }
         let toast = if status == "needs_auth" {

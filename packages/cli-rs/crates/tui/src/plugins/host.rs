@@ -1165,6 +1165,15 @@ impl abi::Read for Reader<'_> {
             let id = crate::frame::ring::image(self.tui, percent.parse().ok()?, abi::Rgba::parse(color)?)?;
             return Some(Value::from(id));
         }
+        // Whether a subscription's usage shows, `subscription_usage.<provider>.<sidebar|footer>`. Only the built-in
+        // usage plugin gets it.
+        if let Some(rest) = name.strip_prefix(super::subscription_usage::SETTING) {
+            if self.built_in != Some(super::subscription_usage::ID) {
+                return None;
+            }
+            let (provider, display) = rest.rsplit_once('.')?;
+            return Some(Value::Bool(self.tui.settings.config().info.subscription_usage(provider, display)));
+        }
         let path = setting_path(name)?;
         let config = self.tui.settings.info().to_value();
         path.iter().try_fold(&config, |value, key| value.get(key)).filter(|value| !value.is_null()).cloned()
@@ -1370,6 +1379,7 @@ fn builtins(external: Vec<Builtin>) -> Vec<Builtin> {
         super::btw::plugin().into(),
         super::sidebar_context::plugin().into(),
         super::sidebar_limit::plugin().into(),
+        super::subscription_usage::plugin().into(),
         super::sidebar_mcp::plugin().into(),
         super::sidebar_todo::plugin().into(),
         super::sidebar_footer::plugin().into(),

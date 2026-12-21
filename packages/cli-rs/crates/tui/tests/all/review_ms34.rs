@@ -48,6 +48,7 @@ fn limits(spent: f64) -> Value {
             "models": [{ "providerID": "opencode", "modelID": "big", "name": "Big Pickle", "spent": spent }],
             "vendors": [], "picked": false, "shared": false, "resetsAt": 1894708800000_i64,
         }],
+        "subscriptions": [],
     })
 }
 

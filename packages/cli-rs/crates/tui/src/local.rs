@@ -457,12 +457,16 @@ impl Local {
         }
     }
 
-    /// Load limits when OpenCode Console serves the selected model.
+    /// Load limits when OpenCode Console serves the selected model, or while its provider's subscription usage shows.
     pub(crate) fn load_served_usage(&self) {
-        let served = self
-            .current()
-            .is_some_and(|model| crate::dialogs::usage::served_by_console(self.provider(&model.provider_id).as_ref()));
-        if served && self.usage().is_none() {
+        let Some(model) = self.current() else { return };
+        let served = crate::dialogs::usage::served_by_console(self.provider(&model.provider_id).as_ref());
+        let shown = crate::plugins::subscription_usage::PROVIDERS.contains(&model.provider_id.as_str())
+            && self.tui.upgrade().is_some_and(|tui| {
+                let info = &tui.settings.config().info;
+                ["sidebar", "footer"].iter().any(|display| info.subscription_usage(&model.provider_id, display))
+            });
+        if (served || shown) && self.usage().is_none() {
             self.load_usage(false);
         }
     }

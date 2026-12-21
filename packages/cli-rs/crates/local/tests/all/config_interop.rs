@@ -220,6 +220,12 @@ fn decode_and_resolve_match_typescript() {
         {"animations": false, "highlights": true, "mouse": false, "cursor": {"style": "line", "blinking": false}},
         {"cursor": {"style": "bar"}},
         {"mouse": "yes"},
+        {"mcp_failure_toast": true},
+        {"mcp_failure_toast": 1},
+        {"subscription_usage": {"github-copilot": {"enabled": false, "footer": true, "extra": 1}, "openai": {"sidebar": false}}},
+        {"subscription_usage": {"openai": {"footer": "no"}}},
+        {"copilot_usage": {"sidebar": false}, "chatgpt_usage": {"enabled": true, "footer": false}},
+        {"chatgpt_usage": []},
     ]);
     let expected = oracle(&["decode"], None, &corpus);
     let mut failures = Vec::new();

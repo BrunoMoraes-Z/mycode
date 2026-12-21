@@ -139,6 +139,7 @@ export const server = {
         models: [{ providerID: "anthropic", modelID: "claude-sonnet", name: "Claude Sonnet", spent: 9.5 }],
       }),
     ],
+    subscriptions: [],
   },
 } as const
 

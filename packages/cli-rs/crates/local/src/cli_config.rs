@@ -244,6 +244,7 @@ section!(Mini {
 });
 section!(Debug { devtools: bool, timing: bool, turn_tokens: TurnTokens });
 section!(Cursor { style: CursorStyle, blinking: bool });
+section!(SubscriptionUsage { enabled: bool, sidebar: bool, footer: bool });
 
 section!(
     /// The decoded `cli.json` (`Config.Info`).
@@ -267,6 +268,10 @@ section!(
         animations: bool,
         highlights: bool,
         mouse: bool,
+        mcp_failure_toast: bool,
+        subscription_usage: IndexMap<String, SubscriptionUsage>,
+        copilot_usage: SubscriptionUsage,
+        chatgpt_usage: SubscriptionUsage,
         cursor: Cursor,
     }
 );
@@ -275,6 +280,25 @@ impl Info {
     /// Whether an `experimental` flag is on (`useNewDesigns`, `useClientMcpExperiment`).
     pub fn experiment(&self, name: &str) -> bool {
         self.experimental.as_ref().and_then(|flags| flags.get(name)).copied().unwrap_or(false)
+    }
+
+    /// Whether the usage of `provider`'s subscription shows in `display` (`sidebar` or `footer`): on unless turned off
+    /// in `subscription_usage`, or the deprecated `copilot_usage` and `chatgpt_usage`.
+    pub fn subscription_usage(&self, provider: &str, display: &str) -> bool {
+        let legacy = match provider {
+            "github-copilot" => self.copilot_usage.as_ref(),
+            "openai" => self.chatgpt_usage.as_ref(),
+            _ => None,
+        };
+        let Some(settings) = self.subscription_usage.as_ref().and_then(|map| map.get(provider)).or(legacy) else {
+            return true;
+        };
+        let shown = match display {
+            "sidebar" => settings.sidebar,
+            "footer" => settings.footer,
+            _ => None,
+        };
+        settings.enabled.unwrap_or(true) && shown.unwrap_or(true)
     }
 
     pub fn to_value(&self) -> Value {

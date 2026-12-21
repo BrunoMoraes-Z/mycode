@@ -13871,11 +13871,45 @@ pub struct UsageLimitsBudget {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct UsageLimitsSubscriptionMeter {
+    pub id: String,
+    pub label: String,
+    #[serde(serialize_with = "crate::ser::number")]
+    pub percent: f64,
+    pub limited: bool,
+    #[serde(
+        rename = "resetsAt",
+        default,
+        serialize_with = "crate::ser::option_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub resets_at: Option<f64>,
+    #[serde(default, serialize_with = "crate::ser::option_number", skip_serializing_if = "Option::is_none")]
+    pub used: Option<f64>,
+    #[serde(default, serialize_with = "crate::ser::option_number", skip_serializing_if = "Option::is_none")]
+    pub total: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    pub overage: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct UsageLimitsSubscription {
+    #[serde(rename = "providerID")]
+    pub provider_id: ProviderID,
+    pub name: String,
+    pub plan: String,
+    pub meters: Vec<UsageLimitsSubscriptionMeter>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct UsageLimitsInfo {
-    pub workspace: UsageLimitsInfoWorkspace,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<UsageLimitsInfoWorkspace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub go: Option<UsageLimitsGo>,
     pub budgets: Vec<UsageLimitsBudget>,
+    pub subscriptions: Vec<UsageLimitsSubscription>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

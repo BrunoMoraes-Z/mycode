@@ -188,8 +188,9 @@ fn slash_lists_commands_and_enter_runs_one_without_arguments() {
 }
 
 /// Commands absent from this fixture's session route. `/find` needs the `session-find`
-/// experiment (`find::session_find_is_gated_by_experiment_and_opens_via_keybinds_and_slash`).
-const SLASH_ELSEWHERE: &[&str] = &["restart", "update", "highlights", "redo", "terminal", "find"];
+/// experiment (`find::session_find_is_gated_by_experiment_and_opens_via_keybinds_and_slash`). Isolated build: `/usage`
+/// is disabled on both sides.
+const SLASH_ELSEWHERE: &[&str] = &["restart", "update", "highlights", "redo", "terminal", "find", "usage"];
 
 // Compare registered slash names and aliases with their declarations in the reference client.
 #[test]

@@ -3,14 +3,15 @@
 TypeScript: `opencode upgrade` (alias `update`) updates the TypeScript CLI it is, through the install method it detects
 or `--method`.
 
-Rust: `opencode-native upgrade [<version>]` replaces its own folder with a `cli-rs-v` release from GitHub
+Rust: `opencode-native upgrade [<version>]` replaces its own folder with a `vX.Y.Z` release of the isolated fork
+(GitHub Releases of `BrunoMoraes-Z/mycode`, the same tag as the TypeScript CLI's release; never OpenCode's servers)
 (`crates/cli/src/commands/upgrade.rs`). It never delegates: an `opencode` on `PATH` or named by `OPENCODE_TS_BIN` is a
 separate TypeScript install, and `upgrade` never runs it.
 
 - Its flags parse as in TS, with TS's errors (P-CLI `D.1/upgrade-bad-method`). A valid `--method` fails: a release
   folder has one way to update.
-- Without a version it asks GitHub's API for the `cli-rs-v` tags, revalidated with the ETag of the last answer, and with
-  `GITHUB_TOKEN` or `GH_TOKEN` when one is set. It takes the highest by SemVer whose `SHA256SUMS` is published, and
+- Without a version it asks GitHub's API for the fork's `v` tags, revalidated with the ETag of the last answer, and with
+  `OPENCODE_UPDATE_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN` when one is set; tags that are not SemVer are skipped. It takes the highest by SemVer whose `SHA256SUMS` is published, and
   says so and stops when that is not newer than itself. A version (`0.1.0-preview.5`, `v…`, `cli-rs-v…`) skips the API
   and installs that release, older or the same included.
 - `--check` is opencode-native's own: it reports the release it would install and downloads nothing.

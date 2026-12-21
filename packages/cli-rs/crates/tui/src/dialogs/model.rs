@@ -765,7 +765,12 @@ pub fn install(tui: &Rc<Tui>) {
         command("model.cycle_favorite", |local| local.cycle_favorite(1)).title("Favorite cycle"),
         command("model.cycle_favorite_reverse", |local| local.cycle_favorite(-1)).title("Favorite cycle reverse"),
         command("agent.list", crate::dialogs::agent::show).title("Switch agent").palette().slash(slash("agents", &[])),
-        command("usage.show", crate::dialogs::usage::show).title("View usage").palette().slash(slash("usage", &[])),
+        command("usage.show", crate::dialogs::usage::show)
+            .title("View usage")
+            // Isolated build: /usage shows only OpenCode Console limits, which this build does not offer.
+            .enabled(opentui::keymap::Condition::Never)
+            .palette()
+            .slash(slash("usage", &[])),
         command("agent.cycle", |local| local.move_agent(1)).title("Agent cycle"),
         command("variant.cycle", |local| local.cycle_variant()).title("Variant cycle").palette(),
         command("variant.list", |local| {
@@ -796,6 +801,8 @@ pub fn install(tui: &Rc<Tui>) {
         usage_alerts(&local);
     }));
     local.layers.borrow_mut().push(listener);
+    let settings = tui.settings.subscribe(|tui| tui.local.load_served_usage());
+    local.layers.borrow_mut().push(settings);
     local.load();
 }
 
