@@ -1,8 +1,13 @@
 name: isolated-release
 
-# Publishes a GitHub Release with the Windows CLI binaries for every vX.Y.Z tag pushed from the isolated branch.
-# The isolated updater (packages/cli/src/services/updater.ts) reads these releases and downloads the asset
-# named opencode-<process.platform>-<process.arch>[.exe].
+# Publishes a GitHub Release for every vX.Y.Z tag pushed from the isolated branch, Windows only:
+# - opencode-win32-<arch>.exe: the TypeScript CLI with the Rune Web UI embedded. Its updater
+#   (packages/cli/src/services/updater.ts) downloads the asset named opencode-<process.platform>-<process.arch>.exe.
+# - opencode-native-<version>-x86_64-pc-windows-msvc.tar.gz: the Rust CLI (packages/cli-rs) with the fork's CLI as its
+#   server. `opencode-native upgrade` reads SHA256SUMS and this archive.
+# - opencode-desktop-windows-x64.*: the Rust desktop app (packages/desktop). Its updater reads latest.json from the
+#   release marked Latest.
+# See .opencode/fork/release.md and .opencode/fork/desktop-build.md.
 on:
   push:
     tags: ["v*.*.*"]
@@ -15,7 +20,7 @@ defaults:
     shell: bash
 
 jobs:
-  release:
+  check:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,28 +35,206 @@ jobs:
             exit 1
           }
 
+  build-web:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust and wasm-bindgen
+        working-directory: packages/desktop
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --version "$v" --locked --force
+
+      - name: Build Rune Web
+        working-directory: packages/desktop
+        shell: pwsh
+        env:
+          CARGO_INCREMENTAL: "0"
+        run: scripts/web.ps1 -NoServe -Out "$env:RUNNER_TEMP/web"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: ${{ runner.temp }}/web
+          if-no-files-found: error
+
+  build-cli:
+    needs: build-web
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
 
       - run: bun install
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: ${{ runner.temp }}/web
+
       - name: Build binaries
         env:
           OPENCODE_CHANNEL: latest
+          OPENCODE_WEB_DIR: ${{ runner.temp }}/web
         run: |
           export OPENCODE_VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p release
-          # build target -> updater asset (process.platform-process.arch); this branch ships Windows only
+          # build target -> updater asset (process.platform-process.arch)
           for pair in windows-x64:win32-x64 windows-arm64:win32-arm64; do
             target="${pair%%:*}"
             asset="opencode-${pair##*:}"
             OPENCODE_TARGET="$target" bun run --cwd packages/cli build "--outdir=dist-$target"
             cp "packages/cli/dist-$target/cli-$target/bin/opencode.exe" "release/$asset.exe"
           done
-          (cd release && sha256sum * > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-cli
+          path: release/*
+          if-no-files-found: error
+
+  build-native:
+    needs: build-cli
+    runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: packages/cli-rs
+    env:
+      CARGO_PROFILE_DIST_STRIP: symbols
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - run: bun install
+        working-directory: .
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-cli
+          path: ${{ runner.temp }}/cli
+
+      - run: rustup toolchain install
+
+      # The bundled server is the fork's CLI, never the upstream one from npm.
+      - name: Server
+        run: |
+          mkdir server
+          cp "$RUNNER_TEMP/cli/opencode-win32-x64.exe" server/opencode.exe
+          echo "${GITHUB_REF_NAME#v}" > server/opencode.version
+
+      - run: bun run script/notices.ts x86_64-pc-windows-msvc target/notices
+
+      - name: Build
+        run: |
+          OPENCODE_VERSION="${GITHUB_REF_NAME#v}" OPENCODE_NATIVE_COMMIT="$GITHUB_SHA" \
+            bun run cargo build --locked --profile dist --bin opencode-native
+
+      - name: Package
+        run: |
+          name="opencode-native-${GITHUB_REF_NAME#v}-x86_64-pc-windows-msvc"
+          mkdir -p "dist/$name" out
+          cp target/dist/opencode-native.exe server/* "dist/$name/"
+          cp ../../LICENSE target/notices/* "dist/$name/"
+          cp -r .opentui/*/host/licenses "dist/$name/"
+          tar -C dist -czf "out/$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-native
+          path: packages/cli-rs/out/*
+          if-no-files-found: error
+
+  build-desktop:
+    needs: build-cli
+    runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: packages/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-cli
+          path: ${{ runner.temp }}/cli
+
+      - run: rustup toolchain install
+
+      # Stamps the runner's checkout only; the smoke test needs `opencode-desktop --version` to report this version.
+      - name: Stamp version
+        run: apps/desktop/scripts/set-crate-version.sh "$PWD" "${GITHUB_REF_NAME#v}"
+
+      # The upstream PGO profile is stale for the fork's code, so the fork builds without it.
+      - name: Package
+        shell: pwsh
+        run: |
+          $env:OPENCODE_RUNE_VERSION = $env:GITHUB_REF_NAME.TrimStart('v')
+          $env:OPENCODE_RUNE_BUILD_CHANNEL = 'stable'
+          $env:OPENCODE_RUNE_CLI_BIN = "$env:RUNNER_TEMP/cli/opencode-win32-x64.exe"
+          apps/installer/scripts/package.ps1 -Out "$env:RUNNER_TEMP/raw" -Arch x64 -NoPgo
+          $v = $env:OPENCODE_RUNE_VERSION
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/raw/OpenCode-Rune-$v-windows-x64.tar.zst" out/opencode-desktop-windows-x64.tar.zst
+          Copy-Item "$env:RUNNER_TEMP/raw/OpenCode-Rune-$v-windows-x64.zip" out/opencode-desktop-windows-x64.zip
+          Copy-Item "$env:RUNNER_TEMP/raw/OpenCode-Rune-$v-windows-x64-setup.exe" out/opencode-desktop-windows-x64-setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop
+          path: packages/desktop/out/*
+          if-no-files-found: error
+
+  publish:
+    needs: [build-cli, build-native, build-desktop]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      # The desktop updater's feed format (schema 1 of rune-update's static JSON feed).
+      - name: Desktop update feed
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          target() {
+            printf '"%s":{"url":"%s/%s","sha256":"%s","size":%s}' "$1" "$base" "$2" \
+              "$(sha256sum "release/$2" | cut -d' ' -f1)" "$(stat -c %s "release/$2")"
+          }
+          {
+            printf '{"schema":1,"app":"opencode","artifact":"desktop","channel":"stable","sequence":%s,' "$(date +%s)"
+            printf '"release":{"version":"%s","notes":"https://github.com/%s/releases/tag/%s","targets":{' \
+              "${GITHUB_REF_NAME#v}" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            target windows-x64-zst opencode-desktop-windows-x64.tar.zst
+            printf ','
+            target windows-x64 opencode-desktop-windows-x64.zip
+            printf ','
+            target windows-x64-setup opencode-desktop-windows-x64-setup.exe
+            printf '}}}\n'
+          } > release/latest.json
+          jq . release/latest.json > /dev/null
+
+      - run: (cd release && sha256sum * > SHA256SUMS)
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME" --generate-notes --target "$GITHUB_SHA"
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" --generate-notes --target "$GITHUB_SHA"
